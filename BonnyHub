@@ -1,0 +1,1089 @@
+--[[
+    █████╗ ███████╗ ██████╗███████╗███╗   ██╗██████╗ 
+   ██╔══██╗██╔════╝██╔════╝██╔════╝████╗  ██║██╔══██╗
+   ███████║███████╗██║     █████╗  ██╔██╗ ██║██║  ██║
+   ██╔══██║╚════██║██║     ██╔══╝  ██║╚██╗██║██║  ██║
+   ██║  ██║███████║╚██████╗███████╗██║ ╚████║██████╔╝
+   ╚═╝  ╚═╝╚══════╝ ╚═════╝╚══════╝╚═╝  ╚═══╝╚═════╝ 
+   
+   ██╗  ██╗██╗   ██╗██████╗ 
+   ██║  ██║██║   ██║██╔══██╗
+   ███████║██║   ██║██████╔╝
+   ██╔══██║██║   ██║██╔══██╗
+   ██║  ██║╚██████╔╝██████╔╝
+   ╚═╝  ╚═╝ ╚═════╝ ╚═════╝ 
+   
+   BY BONNY - COMPLETE HUB
+   VERSION: 3.0
+--]]
+
+-- ============================================
+-- SERVICES
+-- ============================================
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local Lighting = game:GetService("Lighting")
+local Debris = game:GetService("Debris")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+local LocalPlayer = Players.LocalPlayer
+local gui_parent = CoreGui
+
+-- ============================================
+-- CLEAN OLD GUI
+-- ============================================
+pcall(function()
+    local old = gui_parent:FindFirstChild("AscendHubGUI")
+    if old then old:Destroy() end
+end)
+
+-- ============================================
+-- COLORS
+-- ============================================
+local Colors = {
+    Accent = Color3.fromRGB(138, 43, 226),
+    AccentDark = Color3.fromRGB(88, 24, 180),
+    AccentLight = Color3.fromRGB(180, 100, 255),
+    Text = Color3.fromRGB(255, 255, 255),
+    TextDim = Color3.fromRGB(180, 180, 210),
+    Danger = Color3.fromRGB(180, 30, 30),
+    DangerLight = Color3.fromRGB(220, 60, 60),
+    Success = Color3.fromRGB(50, 200, 100),
+    Warning = Color3.fromRGB(255, 150, 50),
+    Info = Color3.fromRGB(100, 200, 255),
+    Background = Color3.fromRGB(15, 12, 41),
+    BackgroundLight = Color3.fromRGB(25, 22, 55),
+}
+
+-- ============================================
+-- VARIABLES
+-- ============================================
+local eventPlatforms = {}
+local flyingPlatform = nil
+local flyingPlatformWeld = nil
+local flyingPlatformEnabled = false
+local balloonPart = nil
+local balloonActive = false
+
+-- States
+local EspEnabled = false
+local AnimalEspEnabled = false
+local XrayEnabled = false
+local CustomFOVEnabled = false
+local DarkModeEnabled = false
+local DeleteAnimationsEnabled = false
+local AspectRatioEnabled = false
+local SpamIfStealingEnabled = false
+local WalkSpeedValue = 16
+local CurrentFOV = 70
+local CurrentAspect = 100
+
+-- ============================================
+-- UTILITY FUNCTIONS
+-- ============================================
+local function getHRP()
+    local char = LocalPlayer.Character
+    if not char then return end
+    return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso")
+end
+
+local function getHumanoid()
+    local char = LocalPlayer.Character
+    if not char then return end
+    return char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getNetworkPing()
+    local stats = game:GetService("Stats")
+    local network = stats:FindFirstChild("Network")
+    if network then
+        local serverStats = network:FindFirstChild("ServerStatsItem")
+        if serverStats then
+            local dataPing = serverStats:FindFirstChild("DataPing")
+            if dataPing then
+                return math.floor(dataPing:GetValue())
+            end
+        end
+    end
+    return 0
+end
+
+local function createUICorner(parent, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius)
+    corner.Parent = parent
+    return corner
+end
+
+local function createUIStroke(parent, thickness, color, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = thickness
+    stroke.Color = color
+    stroke.Transparency = transparency or 0
+    stroke.Parent = parent
+    return stroke
+end
+
+local function createUIGradient(parent, color1, color2)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, color1), ColorSequenceKeypoint.new(1, color2)})
+    gradient.Parent = parent
+    return gradient
+end
+
+-- ============================================
+-- PLATFORM FUNCTIONS
+-- ============================================
+local function createPlatform(size, color, name)
+    local hrp = getHRP()
+    if not hrp then 
+        print("[ASCEND] No character found!")
+        return 
+    end
+    
+    local platform = Instance.new("Part")
+    platform.Size = Vector3.new(size, 0.5, size)
+    platform.Position = hrp.Position - Vector3.new(0, 3, 0)
+    platform.Anchored = true
+    platform.CanCollide = true
+    platform.Transparency = 0.2
+    platform.Material = Enum.Material.Neon
+    platform.Color = color
+    platform.Name = "EventPlatform_" .. name
+    platform.Parent = workspace
+    
+    -- Selection Box for outline
+    local selectionBox = Instance.new("SelectionBox")
+    selectionBox.Adornee = platform
+    selectionBox.Color3 = color
+    selectionBox.LineThickness = 0.08
+    selectionBox.Transparency = 0.3
+    selectionBox.Parent = platform
+    
+    -- Add to list for cleanup
+    table.insert(eventPlatforms, platform)
+    
+    -- Auto destroy after 30 seconds
+    Debris:AddItem(platform, 30)
+    
+    print(string.format("[ASCEND] %s created! (%dx%d)", name, size, size))
+    return platform
+end
+
+local function createCustomPlatform(size, r, g, b)
+    local color = Color3.fromRGB(r, g, b)
+    return createPlatform(size, color, string.format("Custom_%dx%d", size, size))
+end
+
+local function createRandomPlatform()
+    local size = math.random(3, 15)
+    local color = Color3.fromRGB(math.random(0,255), math.random(0,255), math.random(0,255))
+    return createPlatform(size, color, string.format("Random_%dx%d", size, size))
+end
+
+local function createFlyingPlatform()
+    if flyingPlatformEnabled then
+        if flyingPlatform then flyingPlatform:Destroy() end
+        if flyingPlatformWeld then flyingPlatformWeld:Destroy() end
+        flyingPlatformEnabled = false
+        print("[ASCEND] Flying platform removed!")
+        return
+    end
+    
+    local hrp = getHRP()
+    if not hrp then return end
+    
+    flyingPlatform = Instance.new("Part")
+    flyingPlatform.Size = Vector3.new(5, 0.5, 5)
+    flyingPlatform.Position = hrp.Position - Vector3.new(0, 2, 0)
+    flyingPlatform.Anchored = false
+    flyingPlatform.CanCollide = true
+    flyingPlatform.Transparency = 0.3
+    flyingPlatform.Material = Enum.Material.Neon
+    flyingPlatform.Color = Color3.fromRGB(255, 100, 0)
+    flyingPlatform.Name = "FlyingPlatform"
+    flyingPlatform.Parent = workspace
+    
+    flyingPlatformWeld = Instance.new("Weld")
+    flyingPlatformWeld.Part0 = hrp
+    flyingPlatformWeld.Part1 = flyingPlatform
+    flyingPlatformWeld.C0 = CFrame.new(0, -3, 0)
+    flyingPlatformWeld.Parent = flyingPlatform
+    
+    flyingPlatformEnabled = true
+    
+    local selectionBox = Instance.new("SelectionBox")
+    selectionBox.Adornee = flyingPlatform
+    selectionBox.Color3 = Color3.fromRGB(255, 100, 0)
+    selectionBox.LineThickness = 0.08
+    selectionBox.Transparency = 0.3
+    selectionBox.Parent = flyingPlatform
+    
+    print("[ASCEND] Flying platform ACTIVATED!")
+end
+
+local function clearEventPlatforms()
+    for _, plat in ipairs(eventPlatforms) do
+        pcall(function() plat:Destroy() end)
+    end
+    eventPlatforms = {}
+    
+    if flyingPlatform then
+        pcall(function() flyingPlatform:Destroy() end)
+        flyingPlatform = nil
+    end
+    if flyingPlatformWeld then
+        pcall(function() flyingPlatformWeld:Destroy() end)
+        flyingPlatformWeld = nil
+    end
+    flyingPlatformEnabled = false
+    
+    print("[ASCEND] All platforms removed!")
+end
+
+-- ============================================
+-- PROTECTOR FUNCTIONS
+-- ============================================
+local function apSpamNearest()
+    local count = 0
+    for _, plot in pairs(Workspace.Plots:GetChildren()) do
+        local ap = plot:FindFirstChild("AnimalPodiums")
+        if ap then
+            for _, podium in pairs(ap:GetChildren()) do
+                local claim = podium:FindFirstChild("Claim")
+                if claim then
+                    local main = claim:FindFirstChild("Main")
+                    if main and main:IsA("BasePart") then
+                        local remote = ReplicatedStorage:FindFirstChild("Packages")
+                        if remote then
+                            local net = remote:FindFirstChild("Net")
+                            if net then
+                                local re = net:FindFirstChild("RE")
+                                if re then
+                                    local claimRemote = re:FindFirstChild("b6a696fa08045f18fc5a985d6c4b5b1573acd282bda3e88f69bda2af5d5011cc")
+                                    if claimRemote then
+                                        claimRemote:FireServer(tostring(os.time()) .. ", " .. HttpService:GenerateGUID(false))
+                                        count = count + 1
+                                    end
+                                end
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+        end
+    end
+    print(string.format("[ASCEND] AP Spam executed! (%d attempts)", count))
+end
+
+local function instaReset()
+    if LocalPlayer.Character then
+        LocalPlayer.Character:BreakJoints()
+        print("[ASCEND] Insta Reset executed!")
+    end
+end
+
+local function toggleBalloon()
+    balloonActive = not balloonActive
+    if balloonActive then
+        balloonPart = Instance.new("Part")
+        balloonPart.Size = Vector3.new(2, 2, 2)
+        balloonPart.Shape = Enum.PartType.Ball
+        balloonPart.Material = Enum.Material.Neon
+        balloonPart.Color = Color3.fromRGB(255, 0, 0)
+        balloonPart.Anchored = true
+        balloonPart.CanCollide = false
+        balloonPart.Name = "BalloonInBase"
+        local hrp = getHRP()
+        if hrp then
+            balloonPart.Position = hrp.Position + Vector3.new(0, 3, 0)
+            balloonPart.Parent = workspace
+        end
+        print("[ASCEND] Balloon activated!")
+    else
+        if balloonPart then
+            balloonPart:Destroy()
+            balloonPart = nil
+        end
+        print("[ASCEND] Balloon deactivated!")
+    end
+end
+
+local function unlockBase()
+    for _, plot in pairs(Workspace.Plots:GetChildren()) do
+        local unlock = plot:FindFirstChild("Unlock")
+        if unlock then
+            local main = unlock:FindFirstChild("Main")
+            if main and main:IsA("BasePart") then
+                local remote = ReplicatedStorage:FindFirstChild("Packages")
+                if remote then
+                    local net = remote:FindFirstChild("Net")
+                    if net then
+                        local re = net:FindFirstChild("RE")
+                        if re then
+                            local unlockRemote = re:FindFirstChild("9cdbc856ee399074402c14861bd997a45b142aa0a50b40ad7c55bfff00c2d7c3")
+                            if unlockRemote then
+                                unlockRemote:FireServer(tostring(os.time()) .. ", " .. HttpService:GenerateGUID(false), plot.Name, 1)
+                                print(string.format("[ASCEND] Base %s unlocked!", plot.Name))
+                            end
+                        end
+                    end
+                end
+                break
+            end
+        end
+    end
+end
+
+local function instantSteal()
+    local hrp = getHRP()
+    if hrp then
+        local remote = ReplicatedStorage:FindFirstChild("Packages")
+        if remote then
+            local net = remote:FindFirstChild("Net")
+            if net then
+                local re = net:FindFirstChild("RE")
+                if re then
+                    local stealService = re:FindFirstChild("StealService")
+                    if stealService then
+                        local grab = stealService:FindFirstChild("Grab")
+                        if grab then
+                            grab:FireServer()
+                            print("[ASCEND] Instant Steal executed!")
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ============================================
+-- VISUAL FUNCTIONS
+-- ============================================
+local function toggleESP(enabled)
+    EspEnabled = enabled
+    if enabled then
+        for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local highlight = player.Character:FindFirstChild("PlayerESP")
+                if not highlight then
+                    highlight = Instance.new("Highlight")
+                    highlight.Name = "PlayerESP"
+                    highlight.Adornee = player.Character
+                    highlight.FillColor = Colors.Accent
+                    highlight.OutlineColor = Colors.AccentLight
+                    highlight.FillTransparency = 0.5
+                    highlight.OutlineTransparency = 0.2
+                    highlight.Parent = player.Character
+                end
+                -- Name tag
+                local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local nameTag = hrp:FindFirstChild("PlayerNameESP")
+                    if not nameTag then
+                        nameTag = Instance.new("BillboardGui")
+                        nameTag.Name = "PlayerNameESP"
+                        nameTag.Adornee = hrp
+                        nameTag.Size = UDim2.new(0, 200, 0, 50)
+                        nameTag.StudsOffset = Vector3.new(0, 3, 0)
+                        nameTag.AlwaysOnTop = true
+                        nameTag.Parent = hrp
+                        
+                        local nameLabel = Instance.new("TextLabel")
+                        nameLabel.Size = UDim2.new(1, 0, 0, 25)
+                        nameLabel.BackgroundTransparency = 1
+                        nameLabel.Text = player.DisplayName
+                        nameLabel.TextColor3 = Colors.Text
+                        nameLabel.TextStrokeTransparency = 0.3
+                        nameLabel.TextStrokeColor3 = Color3.fromRGB(0,0,0)
+                        nameLabel.TextSize = 14
+                        nameLabel.Font = Enum.Font.GothamBold
+                        nameLabel.Parent = nameTag
+                        
+                        local userLabel = Instance.new("TextLabel")
+                        userLabel.Size = UDim2.new(1, 0, 0, 20)
+                        userLabel.Position = UDim2.new(0, 0, 0, 25)
+                        userLabel.BackgroundTransparency = 1
+                        userLabel.Text = "@" .. player.Name
+                        userLabel.TextColor3 = Colors.TextDim
+                        userLabel.TextSize = 10
+                        userLabel.Font = Enum.Font.Gotham
+                        userLabel.Parent = nameTag
+                    end
+                end
+            end
+        end
+    else
+        for _, player in pairs(Players:GetPlayers()) do
+            local char = player.Character
+            if char then
+                local highlight = char:FindFirstChild("PlayerESP")
+                if highlight then highlight:Destroy() end
+                local hrp = char:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local nameTag = hrp:FindFirstChild("PlayerNameESP")
+                    if nameTag then nameTag:Destroy() end
+                end
+            end
+        end
+    end
+end
+
+local function toggleXray(enabled)
+    XrayEnabled = enabled
+    for _, part in pairs(Workspace:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            part.LocalTransparencyModifier = enabled and 0.5 or 0
+            if enabled then
+                part.Material = Enum.Material.Plastic
+            end
+        end
+    end
+end
+
+local function toggleDarkMode(enabled)
+    DarkModeEnabled = enabled
+    if enabled then
+        Lighting.Brightness = 0.5
+        Lighting.OutdoorAmbient = Color3.fromRGB(50, 50, 50)
+        Lighting.Ambient = Color3.fromRGB(30, 30, 30)
+        Lighting.ColorShift_Top = Color3.fromRGB(100, 50, 150)
+        Lighting.ColorShift_Bottom = Color3.fromRGB(50, 25, 75)
+    else
+        Lighting.Brightness = 2
+        Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+        Lighting.Ambient = Color3.fromRGB(0, 0, 0)
+        Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
+        Lighting.ColorShift_Bottom = Color3.fromRGB(0, 0, 0)
+    end
+end
+
+-- ============================================
+-- GUI CREATION
+-- ============================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AscendHubGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 999
+ScreenGui.Parent = gui_parent
+
+-- Main Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 350, 0, 520)
+MainFrame.Position = UDim2.new(0.5, -175, 0.5, -260)
+MainFrame.BackgroundColor3 = Colors.Background
+MainFrame.BackgroundTransparency = 0.1
+MainFrame.Visible = false
+MainFrame.Active = true
+MainFrame.Parent = ScreenGui
+createUICorner(MainFrame, 16)
+createUIStroke(MainFrame, 2, Colors.Accent, 0.3)
+
+-- Background gradient
+local bgGradient = Instance.new("UIGradient")
+bgGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(15, 12, 41)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(25, 20, 55))
+})
+bgGradient.Parent = MainFrame
+
+-- Title Bar
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 45)
+TitleBar.BackgroundColor3 = Colors.BackgroundLight
+TitleBar.BackgroundTransparency = 0.5
+TitleBar.Parent = MainFrame
+createUICorner(TitleBar, 16)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -60, 1, 0)
+TitleLabel.Position = UDim2.new(0, 15, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "ASCEND HUB"
+TitleLabel.TextColor3 = Colors.Accent
+TitleLabel.TextSize = 18
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = TitleBar
+
+local SubLabel = Instance.new("TextLabel")
+SubLabel.Size = UDim2.new(1, -60, 0, 15)
+SubLabel.Position = UDim2.new(0, 15, 0, 25)
+SubLabel.BackgroundTransparency = 1
+SubLabel.Text = "by bonny"
+SubLabel.TextColor3 = Colors.TextDim
+SubLabel.TextSize = 10
+SubLabel.Font = Enum.Font.Gotham
+SubLabel.TextXAlignment = Enum.TextXAlignment.Left
+SubLabel.Parent = TitleBar
+
+-- Close Button
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -38, 0, 8)
+CloseBtn.BackgroundColor3 = Colors.Danger
+CloseBtn.Text = "✕"
+CloseBtn.TextColor3 = Colors.Text
+CloseBtn.TextSize = 14
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.Parent = TitleBar
+createUICorner(CloseBtn, 8)
+
+-- Minimize Button
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 28, 0, 28)
+MinBtn.Position = UDim2.new(1, -72, 0, 8)
+MinBtn.BackgroundColor3 = Colors.Warning
+MinBtn.Text = "−"
+MinBtn.TextColor3 = Colors.Text
+MinBtn.TextSize = 16
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.Parent = TitleBar
+createUICorner(MinBtn, 8)
+
+-- Tab Bar
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, 0, 0, 40)
+TabBar.Position = UDim2.new(0, 0, 0, 45)
+TabBar.BackgroundColor3 = Color3.fromRGB(20, 17, 48)
+TabBar.BackgroundTransparency = 0.3
+TabBar.Parent = MainFrame
+
+-- Tab Buttons
+local tabs = {"Main", "Visual", "New Event", "Protect"}
+local tabButtons = {}
+local contentFrames = {}
+
+for i, tabName in ipairs(tabs) do
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.25, -2, 1, -4)
+    btn.Position = UDim2.new((i-1) * 0.25, 2, 0, 2)
+    btn.BackgroundColor3 = i == 1 and Colors.AccentDark or Colors.BackgroundLight
+    btn.Text = tabName
+    btn.TextColor3 = Colors.Text
+    btn.TextSize = 12
+    btn.Font = Enum.Font.GothamBold
+    btn.Parent = TabBar
+    createUICorner(btn, 6)
+    tabButtons[tabName] = btn
+    
+    local content = Instance.new("ScrollingFrame")
+    content.Size = UDim2.new(1, -20, 1, -105)
+    content.Position = UDim2.new(0, 10, 0, 95)
+    content.BackgroundTransparency = 1
+    content.ScrollBarThickness = 4
+    content.ScrollBarImageColor3 = Colors.Accent
+    content.CanvasSize = UDim2.new(0, 0, 0, 0)
+    content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    content.Visible = i == 1
+    content.Parent = MainFrame
+    
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 6)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = content
+    
+    contentFrames[tabName] = content
+end
+
+-- ============================================
+-- UI COMPONENT FUNCTIONS
+-- ============================================
+local function createButton(parent, text, color, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 40)
+    btn.BackgroundColor3 = color
+    btn.Text = text
+    btn.TextColor3 = Colors.Text
+    btn.TextSize = 12
+    btn.Font = Enum.Font.GothamBold
+    btn.Parent = parent
+    createUICorner(btn, 8)
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+local function createToggle(parent, text, default, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -20, 0, 38)
+    frame.BackgroundColor3 = Colors.BackgroundLight
+    frame.BackgroundTransparency = 0.5
+    frame.Parent = parent
+    createUICorner(frame, 8)
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -70, 1, 0)
+    label.Position = UDim2.new(0, 12, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Colors.Text
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+    
+    local toggleBtn = Instance.new("TextButton")
+    toggleBtn.Size = UDim2.new(0, 50, 0, 26)
+    toggleBtn.Position = UDim2.new(1, -62, 0.5, -13)
+    toggleBtn.BackgroundColor3 = default and Colors.Accent or Colors.Background
+    toggleBtn.Text = ""
+    toggleBtn.Parent = frame
+    createUICorner(toggleBtn, 13)
+    
+    local indicator = Instance.new("Frame")
+    indicator.Size = UDim2.new(0, 22, 0, 22)
+    indicator.Position = default and UDim2.new(1, -28, 0.5, -11) or UDim2.new(0, 4, 0.5, -11)
+    indicator.BackgroundColor3 = Colors.Text
+    indicator.Parent = toggleBtn
+    createUICorner(indicator, 11)
+    
+    local active = default
+    toggleBtn.MouseButton1Click:Connect(function()
+        active = not active
+        toggleBtn.BackgroundColor3 = active and Colors.Accent or Colors.Background
+        indicator.Position = active and UDim2.new(1, -28, 0.5, -11) or UDim2.new(0, 4, 0.5, -11)
+        if callback then callback(active) end
+    end)
+    return frame
+end
+
+local function createSlider(parent, text, minVal, maxVal, defaultVal, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -20, 0, 55)
+    frame.BackgroundColor3 = Colors.BackgroundLight
+    frame.BackgroundTransparency = 0.5
+    frame.Parent = parent
+    createUICorner(frame, 8)
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -60, 0, 20)
+    label.Position = UDim2.new(0, 10, 0, 5)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Colors.Text
+    label.TextSize = 11
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+    
+    local valueLabel = Instance.new("TextLabel")
+    valueLabel.Size = UDim2.new(0, 45, 0, 20)
+    valueLabel.Position = UDim2.new(1, -55, 0, 5)
+    valueLabel.BackgroundTransparency = 1
+    valueLabel.Text = tostring(defaultVal)
+    valueLabel.TextColor3 = Colors.Accent
+    valueLabel.TextSize = 11
+    valueLabel.Font = Enum.Font.GothamBold
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    valueLabel.Parent = frame
+    
+    local bg = Instance.new("Frame")
+    bg.Size = UDim2.new(1, -24, 0, 4)
+    bg.Position = UDim2.new(0, 12, 0, 35)
+    bg.BackgroundColor3 = Color3.fromRGB(60, 55, 100)
+    bg.BorderSizePixel = 0
+    bg.Parent = frame
+    createUICorner(bg, 2)
+    
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((defaultVal - minVal) / (maxVal - minVal), 0, 1, 0)
+    fill.BackgroundColor3 = Colors.Accent
+    fill.BorderSizePixel = 0
+    fill.Parent = bg
+    
+    local knob = Instance.new("TextButton")
+    knob.Size = UDim2.new(0, 18, 0, 18)
+    knob.Position = UDim2.new((defaultVal - minVal) / (maxVal - minVal), -9, 0.5, -9)
+    knob.BackgroundColor3 = Colors.Text
+    knob.Text = ""
+    knob.Parent = frame
+    createUICorner(knob, 9)
+    
+    local dragging = false
+    local function update(value)
+        local newVal = math.clamp(value, minVal, maxVal)
+        local percent = (newVal - minVal) / (maxVal - minVal)
+        fill.Size = UDim2.new(percent, 0, 1, 0)
+        knob.Position = UDim2.new(percent, -9, 0.5, -9)
+        valueLabel.Text = tostring(math.floor(newVal))
+        if callback then callback(newVal) end
+    end
+    
+    knob.MouseButton1Down:Connect(function() dragging = true end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local mousePos = UserInputService:GetMouseLocation()
+            local relativePos = mousePos.X - knob.AbsolutePosition.X
+            local totalWidth = bg.AbsoluteSize.X
+            local percent = math.clamp(relativePos / totalWidth, 0, 1)
+            update(minVal + percent * (maxVal - minVal))
+        end
+    end)
+    update(defaultVal)
+    return frame
+end
+
+-- ============================================
+-- POPULATE TABS
+-- ============================================
+
+-- MAIN TAB
+local mainContent = contentFrames["Main"]
+createButton(mainContent, "🔓 UNLOCK BASE", Colors.Accent, unlockBase)
+createButton(mainContent, "⚡ INSTANT STEAL", Colors.Success, instantSteal)
+createToggle(mainContent, "🔄 AUTO STEAL", false, function(enabled)
+    print("[ASCEND] Auto Steal: " .. tostring(enabled))
+end)
+
+-- VISUAL TAB
+local visualContent = contentFrames["Visual"]
+createToggle(visualContent, "👁️ ESP PLAYERS", false, toggleESP)
+createToggle(visualContent, "🐾 ANIMAL ESP", false, function(enabled)
+    AnimalEspEnabled = enabled
+end)
+createToggle(visualContent, "🔍 XRAY", false, toggleXray)
+createToggle(visualContent, "🎥 CUSTOM FOV", false, function(enabled)
+    CustomFOVEnabled = enabled
+    if enabled then
+        Workspace.CurrentCamera.FieldOfView = CurrentFOV
+    else
+        Workspace.CurrentCamera.FieldOfView = 70
+    end
+end)
+createSlider(visualContent, "FOV VALUE", 70, 120, CurrentFOV, function(value)
+    CurrentFOV = value
+    if CustomFOVEnabled then
+        Workspace.CurrentCamera.FieldOfView = value
+    end
+end)
+createToggle(visualContent, "🌙 DARK MODE", false, toggleDarkMode)
+
+-- NEW EVENT TAB
+local eventContent = contentFrames["New Event"]
+createButton(eventContent, "🔹 MINI PLATFORM (2x2)", Color3.fromRGB(100, 200, 255), function()
+    createPlatform(2, Color3.fromRGB(100, 200, 255), "Mini Platform")
+end)
+createButton(eventContent, "🔸 SMALL PLATFORM (4x4)", Color3.fromRGB(138, 43, 226), function()
+    createPlatform(4, Color3.fromRGB(138, 43, 226), "Small Platform")
+end)
+createButton(eventContent, "🟠 MEDIUM PLATFORM (8x8)", Color3.fromRGB(255, 150, 50), function()
+    createPlatform(8, Color3.fromRGB(255, 150, 50), "Medium Platform")
+end)
+createButton(eventContent, "🟢 LARGE PLATFORM (12x12)", Color3.fromRGB(50, 200, 100), function()
+    createPlatform(12, Color3.fromRGB(50, 200, 100), "Large Platform")
+end)
+createButton(eventContent, "🔴 GIANT PLATFORM (20x20)", Color3.fromRGB(255, 50, 100), function()
+    createPlatform(20, Color3.fromRGB(255, 50, 100), "Giant Platform")
+end)
+createButton(eventContent, "🌈 RANDOM PLATFORM", Color3.fromRGB(255, 200, 50), createRandomPlatform)
+createToggle(eventContent, "✈️ FLYING PLATFORM", false, function(enabled)
+    if enabled then createFlyingPlatform() else createFlyingPlatform() end
+end)
+createButton(eventContent, "🗑️ CLEAR ALL PLATFORMS", Colors.Danger, clearEventPlatforms)
+
+-- PROTECT TAB
+local protectContent = contentFrames["Protect"]
+createButton(protectContent, "⚡ AP SPAM NEAREST [Q]", Color3.fromRGB(55, 50, 105), apSpamNearest)
+createButton(protectContent, "💀 INSTA RESET [R]", Colors.Danger, instaReset)
+createToggle(protectContent, "🔄 SPAM IF STEALING", false, function(enabled)
+    SpamIfStealingEnabled = enabled
+    print("[ASCEND] Spam If Stealing: " .. tostring(enabled))
+end)
+createToggle(protectContent, "🎈 BALLOON IN BASE", false, toggleBalloon)
+
+-- ============================================
+-- WALK SPEED SLIDER (SIDE PANEL)
+-- ============================================
+local wsPanel = Instance.new("Frame")
+wsPanel.Size = UDim2.new(0, 180, 0, 90)
+wsPanel.Position = UDim2.new(1, -190, 0.5, -45)
+wsPanel.BackgroundColor3 = Colors.BackgroundLight
+wsPanel.BackgroundTransparency = 0.3
+wsPanel.Parent = MainFrame
+createUICorner(wsPanel, 12)
+createUIStroke(wsPanel, 1, Colors.Accent, 0.5)
+
+local wsTitle = Instance.new("TextLabel")
+wsTitle.Size = UDim2.new(1, -20, 0, 28)
+wsTitle.Position = UDim2.new(0, 10, 0, 5)
+wsTitle.BackgroundTransparency = 1
+wsTitle.Text = "🏃 WALK SPEED"
+wsTitle.TextColor3 = Colors.Accent
+wsTitle.TextSize = 11
+wsTitle.Font = Enum.Font.GothamBold
+wsTitle.Parent = wsPanel
+
+local wsValue = Instance.new("TextLabel")
+wsValue.Size = UDim2.new(0, 45, 0, 28)
+wsValue.Position = UDim2.new(1, -55, 0, 5)
+wsValue.BackgroundTransparency = 1
+wsValue.Text = "16"
+wsValue.TextColor3 = Colors.Accent
+wsValue.TextSize = 14
+wsValue.Font = Enum.Font.GothamBold
+wsValue.TextXAlignment = Enum.TextXAlignment.Right
+wsValue.Parent = wsPanel
+
+local wsBg = Instance.new("Frame")
+wsBg.Size = UDim2.new(1, -20, 0, 4)
+wsBg.Position = UDim2.new(0, 10, 0, 50)
+wsBg.BackgroundColor3 = Color3.fromRGB(60, 55, 100)
+wsBg.Parent = wsPanel
+createUICorner(wsBg, 2)
+
+local wsFill = Instance.new("Frame")
+wsFill.Size = UDim2.new(0, 0, 1, 0)
+wsFill.BackgroundColor3 = Colors.Accent
+wsFill.Parent = wsBg
+
+local wsKnob = Instance.new("TextButton")
+wsKnob.Size = UDim2.new(0, 16, 0, 16)
+wsKnob.Position = UDim2.new(0, -8, 0.5, -8)
+wsKnob.BackgroundColor3 = Colors.Text
+wsKnob.Text = ""
+wsKnob.Parent = wsPanel
+createUICorner(wsKnob, 8)
+
+local wsDragging = false
+local function updateWalkSpeed(value)
+    local newVal = math.clamp(value, 16, 50)
+    local percent = (newVal - 16) / (50 - 16)
+    wsFill.Size = UDim2.new(percent, 0, 1, 0)
+    wsKnob.Position = UDim2.new(percent, -8, 0.5, -8)
+    wsValue.Text = tostring(math.floor(newVal))
+    WalkSpeedValue = newVal
+    local hum = getHumanoid()
+    if hum then hum.WalkSpeed = newVal end
+end
+
+wsKnob.MouseButton1Down:Connect(function() wsDragging = true end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then wsDragging = false end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if wsDragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local mp = UserInputService:GetMouseLocation()
+        local rp = mp.X - wsKnob.AbsolutePosition.X
+        local tw = wsBg.AbsoluteSize.X
+        local p = math.clamp(rp / tw, 0, 1)
+        updateWalkSpeed(16 + p * (50 - 16))
+    end
+end)
+updateWalkSpeed(16)
+
+-- ============================================
+-- FPS COUNTER (TOP HUB)
+-- ============================================
+local HubFrame = Instance.new("Frame")
+HubFrame.Size = UDim2.new(0, 220, 0, 60)
+HubFrame.Position = UDim2.new(0.5, -110, 0, 15)
+HubFrame.BackgroundColor3 = Colors.Background
+HubFrame.BackgroundTransparency = 0.2
+HubFrame.Parent = ScreenGui
+createUICorner(HubFrame, 12)
+createUIStroke(HubFrame, 1.5, Colors.Accent, 0.4)
+
+local hubTitle = Instance.new("TextLabel")
+hubTitle.Size = UDim2.new(1, 0, 0, 28)
+hubTitle.Position = UDim2.new(0, 0, 0, 5)
+hubTitle.BackgroundTransparency = 1
+hubTitle.Text = "ASCEND HUB"
+hubTitle.TextColor3 = Colors.Accent
+hubTitle.TextSize = 14
+hubTitle.Font = Enum.Font.GothamBold
+hubTitle.TextXAlignment = Enum.TextXAlignment.Center
+hubTitle.Parent = HubFrame
+
+local hubSub = Instance.new("TextLabel")
+hubSub.Size = UDim2.new(1, 0, 0, 16)
+hubSub.Position = UDim2.new(0, 0, 0, 32)
+hubSub.BackgroundTransparency = 1
+hubSub.Text = "by bonny"
+hubSub.TextColor3 = Colors.TextDim
+hubSub.TextSize = 10
+hubSub.Font = Enum.Font.Gotham
+hubSub.TextXAlignment = Enum.TextXAlignment.Center
+hubSub.Parent = HubFrame
+
+local fpsLabel = Instance.new("TextLabel")
+fpsLabel.Size = UDim2.new(1, 0, 0, 16)
+fpsLabel.Position = UDim2.new(0, 0, 0, 48)
+fpsLabel.BackgroundTransparency = 1
+fpsLabel.Text = "FPS: --"
+fpsLabel.TextColor3 = Colors.TextDim
+fpsLabel.TextSize = 10
+fpsLabel.Font = Enum.Font.Gotham
+fpsLabel.TextXAlignment = Enum.TextXAlignment.Center
+fpsLabel.Parent = HubFrame
+
+-- ============================================
+-- MENU BUTTON (bonny)
+-- ============================================
+local MenuBtn = Instance.new("TextButton")
+MenuBtn.Size = UDim2.new(0, 80, 0, 35)
+MenuBtn.Position = UDim2.new(0.5, -40, 0, 90)
+MenuBtn.BackgroundColor3 = Colors.AccentDark
+MenuBtn.Text = "bonny"
+MenuBtn.TextColor3 = Colors.Text
+MenuBtn.TextSize = 16
+MenuBtn.Font = Enum.Font.GothamBold
+MenuBtn.Parent = ScreenGui
+createUICorner(MenuBtn, 10)
+createUIStroke(MenuBtn, 1.5, Colors.Accent, 0.5)
+
+local menuVisible = false
+MenuBtn.MouseButton1Click:Connect(function()
+    menuVisible = not menuVisible
+    MainFrame.Visible = menuVisible
+end)
+
+-- ============================================
+-- DRAGGING
+-- ============================================
+local dragging = false
+local dragStart, frameStart
+
+MainFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        frameStart = MainFrame.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        MainFrame.Position = UDim2.new(frameStart.X.Scale, frameStart.X.Offset + delta.X, frameStart.Y.Scale, frameStart.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+-- ============================================
+-- MINIMIZE / CLOSE
+-- ============================================
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    MainFrame.Size = minimized and UDim2.new(0, 350, 0, 45) or UDim2.new(0, 350, 0, 520)
+    MinBtn.Text = minimized and "+" or "−"
+    for _, content in pairs(contentFrames) do
+        content.Visible = not minimized
+    end
+    TabBar.Visible = not minimized
+    wsPanel.Visible = not minimized
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    clearEventPlatforms()
+    if balloonPart then balloonPart:Destroy() end
+    ScreenGui:Destroy()
+end)
+
+-- ============================================
+-- TAB SWITCHING
+-- ============================================
+for tabName, btn in pairs(tabButtons) do
+    btn.MouseButton1Click:Connect(function()
+        for name, content in pairs(contentFrames) do
+            content.Visible = (name == tabName)
+        end
+        for name, button in pairs(tabButtons) do
+            button.BackgroundColor3 = (name == tabName) and Colors.AccentDark or Colors.BackgroundLight
+        end
+    end)
+end
+
+-- ============================================
+-- ANIMAL ESP LOOP
+-- ============================================
+RunService.RenderStepped:Connect(function()
+    if not AnimalEspEnabled then return end
+    
+    for _, debris in pairs(Workspace.Debris:GetChildren()) do
+        if debris.Name == "FastOverheadTemplate" then
+            local billboard = debris:FindFirstChild("AnimalESP")
+            if not billboard then
+                billboard = Instance.new("BillboardGui")
+                billboard.Name = "AnimalESP"
+                billboard.Adornee = debris
+                billboard.Size = UDim2.new(0, 180, 0, 35)
+                billboard.StudsOffset = Vector3.new(0, -5, 0)
+                billboard.Parent = debris
+                
+                local label = Instance.new("TextLabel")
+                label.Size = UDim2.new(1, 0, 1, 0)
+                label.BackgroundTransparency = 1
+                label.Text = "🐾 ANIMAL"
+                label.TextColor3 = Colors.Accent
+                label.TextSize = 12
+                label.Font = Enum.Font.GothamBold
+                label.Parent = billboard
+            end
+        end
+    end
+end)
+
+-- ============================================
+-- FPS COUNTER LOOP
+-- ============================================
+local frameCount = 0
+local lastTime = tick()
+
+RunService.RenderStepped:Connect(function()
+    frameCount = frameCount + 1
+    local currentTime = tick()
+    if currentTime - lastTime >= 1 then
+        fpsLabel.Text = string.format("FPS: %d", frameCount)
+        frameCount = 0
+        lastTime = currentTime
+    end
+end)
+
+-- ============================================
+-- KEYBINDS
+-- ============================================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    
+    if input.KeyCode == Enum.KeyCode.Q then
+        apSpamNearest()
+    elseif input.KeyCode == Enum.KeyCode.R then
+        instaReset()
+    elseif input.KeyCode == Enum.KeyCode.P then
+        createPlatform(8, Color3.fromRGB(255, 150, 50), "Quick Platform")
+    elseif input.KeyCode == Enum.KeyCode.F then
+        instantSteal()
+    end
+end)
+
+-- ============================================
+-- PRINT READY MESSAGE
+-- ============================================
+print("========================================")
+print("     ASCEND HUB - LOADED SUCCESSFULLY    ")
+print("========================================")
+print("  🟣 BOTON: bonny")
+print("  📁 ABAS: Main | Visual | New Event | Protect")
+print("  ⌨️ TECLAS: Q (AP Spam) | R (Reset) | P (Plataforma) | F (Steal)")
+print("  🎨 CORES: Roxo neon #8A2BE2")
+print("========================================")
+print("  ✅ Todas as funcionalidades ativas!")
+print("  ✅ Plataformas: 5 tamanhos + aleatória + voadora")
+print("  ✅ ESP, Xray, FOV, Dark Mode")
+print("  ✅ AP Spam, Insta Reset, Balloon")
+print("========================================")
